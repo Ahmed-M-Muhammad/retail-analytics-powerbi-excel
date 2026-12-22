@@ -1,0 +1,71 @@
+// ============================================================================
+// RETAIL ANALYTICS — CORE DAX MEASURES LIBRARY (33 MEASURES)
+// Star Schema: Dim_Product, Dim_Store, Calendar, Fact_Sales, Fact_Inventory,
+//              Fact_Stock_Movement, KPI Measures (never name table 'Measures')
+// ============================================================================
+
+// --- 01 - Sales ---
+Gross Sales = SUM(Fact_Sales[Gross_Sales])
+Discount Amount = SUM(Fact_Sales[Discount_Amount])
+Net Sales = SUM(Fact_Sales[Net_Sales])
+Discount Rate = DIVIDE([Discount Amount], [Gross Sales], 0)
+Units Sold = SUM(Fact_Sales[Quantity])
+Transactions = DISTINCTCOUNT(Fact_Sales[Transaction_ID])
+Revenue Share % = DIVIDE([Net Sales], CALCULATE([Net Sales], ALLSELECTED(Dim_Product)), 0)
+
+// --- 05 - Operational KPIs ---
+ATV (Average Transaction Value) = DIVIDE([Net Sales], [Transactions], 0)
+UPT (Units Per Transaction) = DIVIDE([Units Sold], [Transactions], 0)
+ASP (Average Selling Price) = DIVIDE([Net Sales], [Units Sold], 0)
+Gross ASP = DIVIDE([Gross Sales], [Units Sold], 0)
+
+// --- 03 - Inventory (Semi-Additive Latest Snapshot Governance) ---
+// CRITICAL: Never SUM inventory across snapshot dates!
+Latest Snapshot Date = MAX(Fact_Inventory[Snapshot_Date])
+
+Latest On-Hand Units =
+SUMX(
+    SUMMARIZE(Fact_Inventory, Fact_Inventory[Store], Fact_Inventory[SKU]),
+    VAR _MaxDate = CALCULATE(MAX(Fact_Inventory[Snapshot_Date]))
+    RETURN CALCULATE(SUM(Fact_Inventory[On_Hand]), Fact_Inventory[Snapshot_Date] = _MaxDate)
+)
+
+Latest Reserved Units =
+SUMX(
+    SUMMARIZE(Fact_Inventory, Fact_Inventory[Store], Fact_Inventory[SKU]),
+    VAR _MaxDate = CALCULATE(MAX(Fact_Inventory[Snapshot_Date]))
+    RETURN CALCULATE(SUM(Fact_Inventory[Reserved]), Fact_Inventory[Snapshot_Date] = _MaxDate)
+)
+
+Latest Available Units = [Latest On-Hand Units] - [Latest Reserved Units]
+
+Latest Stock Value (Ref Cost) =
+SUMX(
+    SUMMARIZE(Fact_Inventory, Fact_Inventory[Store], Fact_Inventory[SKU]),
+    VAR _MaxDate = CALCULATE(MAX(Fact_Inventory[Snapshot_Date]))
+    RETURN CALCULATE(SUM(Fact_Inventory[Reference_Stock_Value]), Fact_Inventory[Snapshot_Date] = _MaxDate)
+)
+
+Reorder Alert Count =
+COUNTROWS(
+    FILTER(
+        SUMMARIZE(Fact_Inventory, Fact_Inventory[Store], Fact_Inventory[SKU]),
+        [Latest Available Units] < CALCULATE(MAX(Dim_Product[Reorder_Level]))
+    )
+)
+
+// --- 02 - Product Performance (Sell-Through & Stock Cover) ---
+Sell-Through Rate =
+DIVIDE([Units Sold], [Units Sold] + [Latest On-Hand Units], 0)
+
+Active Sales Days = DISTINCTCOUNT(Fact_Sales[Sales_Date])
+Avg Daily Units Sold = DIVIDE([Units Sold], [Active Sales Days], 0)
+Stock Cover (Days) = DIVIDE([Latest Available Units], [Avg Daily Units Sold], 0)
+
+// --- 04 - Stock Movement ---
+Inflow Units = CALCULATE(SUM(Fact_Stock_Movement[Signed_Quantity]), Fact_Stock_Movement[Signed_Quantity] > 0)
+Outflow Units = CALCULATE(SUM(Fact_Stock_Movement[Signed_Quantity]), Fact_Stock_Movement[Signed_Quantity] < 0)
+Net Movement Units = SUM(Fact_Stock_Movement[Signed_Quantity])
+Transfer In Units = CALCULATE(SUM(Fact_Stock_Movement[Signed_Quantity]), Fact_Stock_Movement[Movement_Type] = "Transfer In")
+Transfer Out Units = CALCULATE(SUM(Fact_Stock_Movement[Signed_Quantity]), Fact_Stock_Movement[Movement_Type] = "Transfer Out")
+Inter-Store Net Gap = [Transfer In Units] + [Transfer Out Units]
