@@ -1,0 +1,10 @@
+# Prevent accidental upload of real / confidential company data or BI caches
+*.abf
+*.pbix
+01_SOURCE_DATA/
+05_BACKUP/
+*REAL*
+*CONFIDENTIAL*
+__pycache__/
+*.pyc
+.env
